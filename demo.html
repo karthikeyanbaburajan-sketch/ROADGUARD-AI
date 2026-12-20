@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RoadGuard SafePace: Prototype</title>
+<meta name="claude:search" content="Interactive prototype of a live safe-speed advisor for riders on ghat roads. Change wet road, night and fog, ride a simulated hairpin road, and watch speed advice, hazard reports, rider-to-rider warnings, a road audit and a crash alert. Uses simulated data.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark;--bg:#eef1f2;--fg:#0f1a1f;--card:#fff;--bd:#d7dfe2;--mut:#5b6f78;--amb:#f5a623;--red:#d9423e;--grn:#2f7d5b;--teal:#1f6f8b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151514;--fg:#ececE8;--card:#1f1f1d;--bd:#33332f;--mut:#9a9a93;--grn:#4ade80;--teal:#60a5fa}}
+:root[data-theme="dark"]{--bg:#151514;--fg:#ececE8;--card:#1f1f1d;--bd:#33332f;--mut:#9a9a93;--grn:#4ade80;--teal:#60a5fa}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:14px}h1{font-size:21px;margin:0}.s{color:var(--mut);margin:2px 0 10px}
+.g{display:grid;grid-template-columns:1.5fr 1fr;gap:12px}@media(max-width:820px){.g{grid-template-columns:1fr}}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:12px}
+canvas{width:100%;display:block}h3{margin:0 0 6px;font-size:14px}
+label{display:inline-flex;gap:5px;align-items:center;margin:3px 10px 3px 0}button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:5px 9px}
+button.p{background:var(--teal);color:#fff;border-color:var(--teal)}button.d{border-color:var(--red);color:var(--red)}
+#ban{border-radius:10px;padding:10px;color:#fff;font-weight:600;background:var(--grn)}#ban small{display:block;font-weight:400;opacity:.95}
+.big{display:flex;gap:16px;margin:8px 0}.big b{font-size:26px;display:block;line-height:1}.big span{color:var(--mut);font-size:12px}
+#log{font-size:13px;color:var(--mut);max-height:120px;overflow:auto}#log div{margin:2px 0}
+.bar{height:9px;border-radius:5px;background:var(--amb)}.row{display:grid;grid-template-columns:78px 1fr;gap:6px;align-items:center;margin:4px 0;font-size:13px}
+.tag{font-size:11px;border:1px solid var(--bd);border-radius:99px;padding:1px 7px;color:var(--mut)}#sms{display:none;border-left:4px solid var(--red);padding-left:8px;margin-top:6px}
+</style></head><body><main>
+<h1>RoadGuard SafePace: prototype</h1>
+<p class="s">Live safe-speed advice on a synthetic ghat road. The physics engine is real. Other riders, signs and sensors are simulated.</p>
+<div class="g"><div>
+<div class="c"><canvas id="map" height="300"></canvas><canvas id="pf" height="150"></canvas></div>
+<div class="c"><h3>Road audit: top 5 stretches where the 60 sign is least safe <span class="tag">updates with conditions</span></h3><div id="aud"></div></div>
+</div><div>
+<div class="c"><div id="ban">Press Run</div>
+<div class="big"><div><b id="vA">0</b><span>advised km/h</span></div><div><b id="vY">0</b><span>your km/h</span></div><div><b id="sc">100%</b><span>safe-pace score</span></div></div>
+<div id="log"></div></div>
+<div class="c"><h3>Conditions</h3>
+<label><input type="checkbox" id="wet">Wet road</label><label><input type="checkbox" id="night">Night</label>
+<label>Fog <select id="fog"><option value="none">none</option><option value="patch">patch at 900-1100 m (40 m)</option><option value="all">everywhere (50 m)</option></select></label>
+<label><input type="checkbox" id="relay" checked>Fog relay: rider ahead shares fog</label>
+<label><input type="checkbox" id="bapp" checked>Oncoming rider B has the app</label></div>
+<div class="c"><h3>Ride</h3><button class="p" id="run">Run</button> <button id="rst">Reset</button>
+<label>Time <select id="ts"><option>1</option><option selected>3</option></select>x</label><br>
+<label>Your speed <input type="range" id="sp" min="10" max="80" value="58"> <span id="spv">58</span></label>
+<label><input type="checkbox" id="auto">Follow advice</label><br>
+<label><input type="checkbox" id="voice">Voice</label><select id="lang"><option value="en">English</option><option value="ml">Malayalam</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+<div class="s" style="margin:4px 0 0">Voice uses your browser's voices, which may be missing for some languages.</div></div>
+<div class="c"><h3>Hazard memory (needs 2 different phones)</h3>
+<select id="ht"><option value="pothole">Pothole</option><option value="wildlife">Wildlife</option><option value="landslide">Landslide</option></select>
+<button id="h1">Phone 1 reports here</button> <button id="h2">Phone 2 reports here</button></div>
+<div class="c"><h3>Crash alert link <span class="tag">simulated</span></h3><button class="d" id="cr">Simulate crash</button> <button id="ok">I'm OK</button><div id="cd" class="s"></div><div id="sms"></div></div>
+</div></div></main>
+<script>
+/*CORE*/
+const G=9.81,KM=3.6,ST=5,LIM=60;
+const SEG=[["S",200],["C",120,40],["S",150],["C",18,170],["S",100],["C",60,-60],["S",80],["C",15,-160],["S",200],["C",200,25],["S",120],["C",25,120],["S",150],["C",40,-90],["S",250]];
+function build(){let x=0,y=0,h=0;const p=[[0,0]];for(const g of SEG){if(g[0]=="S"){const n=Math.max(1,Math.round(g[1]/ST));for(let i=0;i<n;i++){x+=ST*Math.cos(h);y+=ST*Math.sin(h);p.push([x,y])}}else{const R=g[1],a=g[2]*Math.PI/180,n=Math.max(1,Math.round(Math.abs(a)*R/ST)),dh=a/n,ch=2*R*Math.sin(Math.abs(dh)/2);for(let i=0;i<n;i++){h+=dh/2;x+=ch*Math.cos(h);y+=ch*Math.sin(h);h+=dh/2;p.push([x,y])}}}return p}
+function circ(a,b,c){const A=Math.hypot(b[0]-c[0],b[1]-c[1]),B=Math.hypot(a[0]-c[0],a[1]-c[1]),C=Math.hypot(a[0]-b[0],a[1]-b[1]),r=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]));return r<1e-9?1000:Math.min(1000,A*B*C/(2*r))}
+function radii(p){const n=p.length,r=p.map((_,i)=>circ(p[Math.max(0,i-4)],p[i],p[Math.min(n-1,i+4)]));return r.map((_,i)=>{const w=r.slice(Math.max(0,i-1),i+2).sort((a,b)=>a-b);return w[w.length>>1]})}
+const vs=(d,mb)=>{const a=mb*G,t=1.5;return a*(-t+Math.sqrt(t*t+2*d/a))};
+function compute(o,R){const mu=o.wet?.25:.4,mb=o.wet?.35:.6,n=R.length,raw=[];
+for(let i=0;i<n;i++){let d=Infinity;if(o.night)d=40;if(o.fog=="all")d=Math.min(d,50);if(o.fog=="patch"&&o.relay&&i*ST>=900&&i*ST<=1100)d=Math.min(d,40);if(R[i]<40)d=Math.min(d,2*R[i]);let v=Math.min(LIM/KM,Math.sqrt(mu*G*R[i]));if(d<Infinity)v=Math.min(v,vs(d,mb));raw.push(v*KM)}
+const adv=raw.slice();for(const h of o.haz)for(let i=0;i<n;i++)if(Math.abs(i*ST-h)<=10)adv[i]=Math.min(adv[i],25);
+for(let i=n-2;i>=0;i--)adv[i]=Math.min(adv[i],Math.sqrt((adv[i+1]/KM)**2+2*2*ST)*KM);
+const ev=[];for(let i=0;i<n;){if(raw[i]<LIM-10){let j=i;while(j+1<n&&raw[j+1]<LIM-10)j++;let k=i;for(let q=i;q<=j;q++)if(raw[q]<raw[k])k=q;ev.push({i0:i,k,v:raw[k],R:R[k]});i=j+1}else i++}
+return{raw,adv,ev}}
+/*END*/
+if(typeof document!=="undefined"){
+const $=id=>document.getElementById(id),P=build(),RR=radii(P),N=P.length,LEN=(N-1)*ST;
+const SIGNS=[{s:0,t:"Speed limit 60"},{s:380,t:"Sharp curve ahead"},{s:1150,t:"Sharp curve ahead"}];
+const SAY={en:["en-IN",n=>"Slow down to "+n,"Vehicle coming from the other side"],ml:["ml-IN",n=>"വേഗത "+n+" ആക്കൂ","മറുവശത്ത് നിന്ന് വാഹനം വരുന്നു"],hi:["hi-IN",n=>"गति "+n+" करें","दूसरी तरफ से वाहन आ रहा है"],ta:["ta-IN",n=>"வேகத்தை "+n+" ஆக குறைக்கவும்","எதிர்ப்பக்கத்தில் இருந்து வாகனம் வருகிறது"]};
+let S,M;
+function init(){S={s:0,v:+$("sp").value,run:false,sB:1550,tot:0,ok:0,hz:[],crash:null,last:0,said:-9,sgn:-1,hs:false,sent:false};$("log").innerHTML="";$("sms").style.display="none";$("cd").textContent="";recalc();draw()}
+const opts=()=>({wet:$("wet").checked,night:$("night").checked,fog:$("fog").value,relay:$("relay").checked,haz:S.hz.filter(h=>new Set(S.hz.filter(q=>Math.abs(q.s-h.s)<=20).map(q=>q.d)).size>=2).map(h=>h.s)});
+function recalc(){M=compute(opts(),RR);const mb=$("wet").checked?.35:.6;M.local=vs(40,mb)*KM;audit()}
+function log(t){const d=document.createElement("div");d.textContent=t;$("log").prepend(d);while($("log").children.length>6)$("log").lastChild.remove()}
+function say(k,n){if(!$("voice").checked||!window.speechSynthesis)return;const L=SAY[$("lang").value],u=new SpeechSynthesisUtterance(k=="slow"?L[1](n):L[2]);u.lang=L[0];speechSynthesis.cancel();speechSynthesis.speak(u)}
+function audit(){const w=[];for(let k=0;k*20<N;k++){const a=M.raw.slice(k*20,k*20+20);if(a.length)w.push([k,LIM-Math.min(...a),Math.min(...RR.slice(k*20,k*20+20))])}
+w.sort((a,b)=>b[1]-a[1]);$("aud").innerHTML=w.slice(0,5).map(([k,g,r])=>{const s0=k*100,sg=SIGNS.some(q=>q.t.startsWith("Sharp")&&q.s<s0+100&&q.s>s0-250);const fix=r<30?"convex mirror, rumble strips, chevrons":r<70?"curve warning, chevrons":"reflective studs, fog warning";
+return `<div class="row"><span>${s0}-${s0+100} m</span><div><div class="bar" style="width:${Math.max(4,g*2.4)}px"></div>gap ${g.toFixed(0)} km/h. Fix: ${fix}${r<70&&!sg?'. <b>No warning sign</b>':""}</div></div>`}).join("")}
+function step(now){requestAnimationFrame(step);if(!S.last)S.last=now;const dt=Math.min(.05,(now-S.last)/1000)*+$("ts").value;S.last=now;
+if(S.run&&!S.crash){const i0=Math.round(S.s/ST);let adv0=M.adv[Math.min(N-1,i0)];S.v=$("auto").checked?S.v+(Math.min(adv0,LIM)-S.v)*Math.min(1,dt*1.5):+$("sp").value;
+const sPrev=S.s;S.s+=S.v/3.6*dt;S.sB-=25/3.6*dt;if(S.s>=LEN)return init();if(S.sB<100)S.sB=1550;
+SIGNS.forEach((g,j)=>{if(sPrev<g.s&&S.s>=g.s)log("Sign Reader (simulated): "+g.t)});}
+const i=Math.min(N-1,Math.round(S.s/ST));let adv=M.adv[i];const inP=$("fog").value=="patch"&&!$("relay").checked&&S.s>=900&&S.s<=1100;if(inP)adv=Math.min(adv,M.local);
+const over=S.v-adv;if(S.run&&!S.crash){S.tot+=dt;if(over<=2)S.ok+=dt}
+const e=M.ev.find(q=>q.i0*ST>S.s-20&&q.i0*ST-S.s<150);let sub=e?`${e.R<30?"Hairpin":e.R<70?"Sharp bend":"Low-visibility zone"} in ${Math.max(0,Math.round(e.i0*ST-S.s))} m, safe speed ${Math.round(e.v)} km/h`:"Road ahead is clear";
+const gap=Math.abs(S.s-S.sB),blind=RR.slice(Math.round(Math.min(S.s,S.sB)/ST),Math.round(Math.max(S.s,S.sB)/ST)).some(r=>r<30);
+const hs=gap<150&&blind&&$("bapp").checked,noapp=gap<150&&blind&&!$("bapp").checked;
+if(hs&&!S.hs){log("Handshake (simulated): vehicle approaching from the other side of the bend");say("hs")}S.hs=hs;
+if(noapp&&!S.na){log("Oncoming rider B has no app: no warning. This is the adoption limit.")}S.na=noapp;
+if(hs)sub+=". WARNING: vehicle coming from the other side";
+if(S.run&&over>2&&S.last-S.said>6000/(+$("ts").value)){S.said=S.last;say("slow",Math.floor(adv/5)*5)}
+const b=$("ban");b.style.background=S.crash?"var(--red)":over>8?"var(--red)":over>2?"var(--amb)":"var(--grn)";
+b.innerHTML=S.crash?"Crash detected":(over>2?`Slow to ${Math.floor(adv)} km/h`:"Within safe speed")+`<small>${sub}${inP?". Fog detected by camera (no relay)":""}</small>`;
+$("vA").textContent=Math.round(adv);$("vY").textContent=Math.round(S.v);$("sc").textContent=(S.tot?Math.round(S.ok/S.tot*100):100)+"%";
+if(S.crash&&!S.sent){S.crash-=dt;$("cd").textContent="Are you OK? Safety check: "+Math.max(0,Math.ceil(S.crash))+" s";if(S.crash<=0){S.sent=true;$("cd").textContent="No response.";$("sms").style.display="block";$("sms").textContent="SMS (simulated) to family and trauma centre: RakshaAlert: possible crash. Speed before impact ~"+Math.round(S.v)+" km/h. Location: https://maps.google.com/?q=10.7867,76.6548 (fixed demo location). Please call 112.";S.v=0}}
+M.cur={adv,over};draw()}
+function draw(){const m=$("map"),f=$("pf"),dp=devicePixelRatio||1;for(const c of[m,f]){const w=c.clientWidth,h=+c.getAttribute("height");if(c.width!=w*dp){c.width=w*dp;c.height=h*dp}}
+let x=m.getContext("2d"),W=m.clientWidth,H=300;x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,W,H);
+const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),y0=Math.min(...ys),k=Math.min((W-40)/(Math.max(...xs)-x0),(H-40)/(Math.max(...ys)-y0)),T=p=>[20+(p[0]-x0)*k,H-20-(p[1]-y0)*k];
+const col=v=>`hsl(${Math.max(0,Math.min(120,(v-20)/40*120))},65%,45%)`;x.lineCap="round";
+if($("fog").value=="patch"){x.strokeStyle="rgba(140,150,155,.4)";x.lineWidth=22;x.beginPath();for(let i=180;i<=220;i++){const q=T(P[i]);i==180?x.moveTo(...q):x.lineTo(...q)}x.stroke()}
+for(let i=0;i<N-1;i++){x.strokeStyle=col(M.adv[i]);x.lineWidth=6;x.beginPath();x.moveTo(...T(P[i]));x.lineTo(...T(P[i+1]));x.stroke()}
+const dot=(s,c,t)=>{const q=T(P[Math.min(N-1,Math.round(s/ST))]);x.fillStyle=c;x.beginPath();x.arc(q[0],q[1],7,0,7);x.fill();x.fillStyle=getComputedStyle(document.body).color;x.font="11px system-ui";x.fillText(t,q[0]+9,q[1]-6);return q};
+SIGNS.forEach(g=>{const q=T(P[g.s/ST]);x.fillStyle="#f5a623";x.fillRect(q[0]-4,q[1]-4,8,8)});
+S.hz.forEach(h=>{const n=new Set(S.hz.filter(q=>Math.abs(q.s-h.s)<=20).map(q=>q.d)).size,q=T(P[Math.round(h.s/ST)]);x.strokeStyle=n>=2?"#d9423e":"#888";x.lineWidth=2;x.strokeRect(q[0]-5,q[1]-5,10,10);x.fillStyle=getComputedStyle(document.body).color;x.font="10px system-ui";x.fillText(h.t+(n>=2?" confirmed":" 1/2"),q[0]+8,q[1]+14)});
+if($("fog").value=="patch")dot(1000,"#1f6f8b","Rider F (fog)");const qb=dot(S.sB,"#2563eb","Rider B");const qa=dot(S.s,"#f5a623","You");
+if(S.hs){x.setLineDash([5,4]);x.strokeStyle="#d9423e";x.lineWidth=2;x.beginPath();x.moveTo(...qa);x.lineTo(...qb);x.stroke();x.setLineDash([])}
+x=f.getContext("2d");const fw=f.clientWidth,fh=150,X=s=>30+s/LEN*(fw-40),Y=v=>fh-18-v/70*(fh-28);x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,fw,fh);x.font="10px system-ui";x.fillStyle="#888";
+for(let v=0;v<=60;v+=20){x.fillText(v,4,Y(v)+3)}x.setLineDash([4,4]);x.strokeStyle="#888";x.beginPath();x.moveTo(30,Y(60));x.lineTo(fw-10,Y(60));x.stroke();x.setLineDash([]);
+x.strokeStyle="#f5a623";x.lineWidth=2;x.beginPath();M.adv.forEach((v,i)=>i?x.lineTo(X(i*ST),Y(v)):x.moveTo(X(0),Y(v)));x.stroke();
+x.fillStyle=(M.cur&&M.cur.over>2)?"#d9423e":"#2f7d5b";x.beginPath();x.arc(X(S.s),Y(S.v),5,0,7);x.fill();x.fillStyle="#888";x.fillText("Distance (m): 0 to "+LEN+".  Dashed: fixed 60 sign.  Orange: advised speed",30,fh-4)}
+["wet","night","fog","relay"].forEach(id=>$(id).onchange=recalc);$("bapp").onchange=()=>{};$("sp").oninput=()=>$("spv").textContent=$("sp").value;
+$("run").onclick=()=>{S.run=!S.run;$("run").textContent=S.run?"Pause":"Run"};$("rst").onclick=()=>{$("run").textContent="Run";init()};
+function rep(d){S.hz.push({s:Math.round(S.s/ST)*ST,d,t:$("ht").value});recalc();log(`Phone ${d} reported ${$("ht").value}`)}$("h1").onclick=()=>rep(1);$("h2").onclick=()=>rep(2);
+$("cr").onclick=()=>{if(!S.crash){S.crash=30;S.sent=false;log("Crash detected (simulated): 30 s safety check")}};$("ok").onclick=()=>{if(S.crash>0){S.crash=null;S.v=+$("sp").value;$("cd").textContent="Rider confirmed OK. Alert cancelled.";log("Rider OK, alert cancelled")}};
+init();requestAnimationFrame(step)}
+if(typeof module!=="undefined")module.exports={build,radii,compute};
+</script></body></html>
